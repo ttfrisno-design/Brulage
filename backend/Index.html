@@ -1803,7 +1803,16 @@
   // ONGLETS DE PHASE
   // ---------------------------------------------------------------------------
   // Phase 2 en préparation (non publiée) : seul l'administrateur la voit.
-  function phase2Visible() { return !!(STATE.session && STATE.session.isAdmin) || !!(STATE.config && STATE.config.phase2Publiee); }
+  // Avant publication, joueurs et capitaines voient tout de même la phase 2
+  // dès qu'elle a des dates, pour saisir leurs disponibilités (sans les
+  // équipes ni les compositions).
+  function phase2Visible() {
+    if ((STATE.session && STATE.session.isAdmin) || (STATE.config && STATE.config.phase2Publiee)) return true;
+    var d2 = (STATE.config && STATE.config.dates && STATE.config.dates[2]) || {};
+    return GROUPS.some(function (g) { return (d2[g] || []).some(function (x) { return !!x; }); });
+  }
+  function phase2EnPreparation() { return STATE.phase === 2 && !(STATE.config && STATE.config.phase2Publiee); }
+  var PHASE2_PREP_NOTE = '<div class="p2-status">🔒 <b>Phase 2 en préparation</b> : indiquez dès maintenant vos disponibilités. Les équipes et les compositions seront visibles à la publication de la phase 2.</div>';
   // Phase ouverte au démarrage : la 2 une fois publiée et la phase 1 finie.
   function defaultPhase() {
     if (!STATE.config || !STATE.config.phase2Publiee) return 1;
@@ -1818,7 +1827,7 @@
     var prep = STATE.config && !STATE.config.phase2Publiee;
     (phase2Visible() ? [1, 2] : [1]).forEach(function (p) {
       var btn = document.createElement('button');
-      btn.textContent = 'Phase ' + p + (p === 2 && prep ? ' 🔒 en préparation' : '');
+      btn.textContent = 'Phase ' + p + (p === 2 && prep ? (STATE.session && STATE.session.isAdmin ? ' 🔒 en préparation' : ' (disponibilités)') : '');
       if (p === 2 && prep) btn.title = 'Phase 2 en préparation : invisible des joueurs et capitaines tant qu\'elle n\'est pas publiée (Effectif › Effectif de la phase 2).';
       btn.className = (STATE.phase === p ? 'active' : '');
       btn.onclick = function () {
@@ -1920,6 +1929,7 @@
       bannerEl.innerHTML = '';
     }
 
+    if (phase2EnPreparation()) bannerEl.innerHTML = PHASE2_PREP_NOTE;
     renderMyConvocations('convocPlayer', data);
 
     var listEl = document.getElementById('playerDatesList');
@@ -2521,6 +2531,21 @@
   // VUE CAPITAINE — ses propres disponibilités + feuille de match de son équipe
   // ---------------------------------------------------------------------------
   function loadCaptainData(silent) {
+    // Phase 2 en préparation : le capitaine ne saisit que ses propres
+    // disponibilités (ni feuille de match ni convocations).
+    var prep = phase2EnPreparation();
+    var teamCard = document.getElementById('captainTeamTableContainer').closest('.card');
+    if (teamCard) teamCard.classList.toggle('hidden', prep);
+    document.getElementById('convocSenderCaptain').classList.toggle('hidden', prep);
+    if (prep) {
+      callServer('getPlayerData', [STATE.session.playerId, STATE.phase]).then(function (own) {
+        STATE.captainOwnData = own;
+        STATE.captainTeamData = [];
+        applyPendingAvailability(STATE.session.playerId, STATE.phase, own.availability);
+        renderCaptainOwnDates();
+      }).catch(onGsError);
+      return;
+    }
     var keyOwn = 'captainOwn_' + STATE.session.playerId + '_phase' + STATE.phase;
     var keyTeam = 'captainTeam_phase' + STATE.phase;
     if (!silent) {
@@ -2565,6 +2590,7 @@
     } else {
       bannerEl.innerHTML = '';
     }
+    if (phase2EnPreparation()) bannerEl.innerHTML = PHASE2_PREP_NOTE;
 
     renderMyConvocations('convocCaptain', data);
 

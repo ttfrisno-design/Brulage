@@ -342,8 +342,12 @@ est le même pour les deux phases.
 - **Compositions** : *Brûlage › Phase 2 🔒 en préparation*. Les cadres
   d'équipe suivent les équipes de phase 2.
 - **Visibilité** : tant que la phase 2 n'est pas publiée (Config
-  « Phase2Publiee »), joueurs et capitaines ne voient que la phase 1, et
-  `getPlayerData` ne renvoie rien pour la phase 2.
+  « Phase2Publiee »), joueurs et capitaines ont un onglet « Phase 2
+  (disponibilités) » dès que des dates de phase 2 sont saisies. Ils y
+  cochent leurs disponibilités, que l'admin voit dans son tableau de
+  brûlage de phase 2. En revanche :
+  - `getPlayerData` ne renvoie aucune affectation de phase 2 ;
+  - le capitaine n'a ni feuille de match ni envoi des convocations.
 - **Publication** : le bouton « Publier la phase 2 » la rend visible. Les
   joueurs et capitaines sont alors rattachés à leur équipe de phase 2, et
   l'appli s'ouvre sur la phase 2 une fois la phase 1 terminée.

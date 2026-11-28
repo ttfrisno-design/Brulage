@@ -20,7 +20,7 @@
 // "group" identifie l'ensemble de dates (jour de match) partagé par les équipes.
 // Version du script (affichée au comité et dans l'admin) : permet de savoir
 // quels clubs ont recollé la dernière version de Code.gs.
-const REBONTT_VERSION = '2026.11.28';
+const REBONTT_VERSION = '2026.11.28b';
 
 // Équipes par défaut (celles du FRI). Chaque club règle les siennes dans
 // l'onglet « Equipes » de son classeur (créé avec ces valeurs) : ID, Nom,
@@ -1272,14 +1272,13 @@ function computeBurnedTeams_(matchesByTeam) {
 
 function getPlayerData(playerId, phase) {
   ensureSheets_();
-  // Phase 2 en préparation : rien n'est montré aux joueurs.
-  if (Number(phase) === 2 && !phase2Publiee_()) {
-    return { availability: {}, assignments: {}, burned: computeBurnedTeams_({}), matchesByTeam: {}, categorie: '', convocations: [], phaseMasquee: true };
-  }
+  // Phase 2 en préparation : le joueur saisit déjà ses disponibilités, mais
+  // ses affectations (compositions préparées par l'admin) restent masquées.
+  const masquee = Number(phase) === 2 && !phase2Publiee_();
   const avail = readTable_('Disponibilites').filter(function (r) {
     return String(r.JoueurID) === String(playerId) && Number(r.Phase) === Number(phase);
   });
-  const assign = readTable_('Affectations').filter(function (r) {
+  const assign = masquee ? [] : readTable_('Affectations').filter(function (r) {
     return String(r.JoueurID) === String(playerId) && Number(r.Phase) === Number(phase);
   });
 
@@ -1304,6 +1303,7 @@ function getPlayerData(playerId, phase) {
     convocations: readTable_('Convocations')
       .filter(function (r) { return String(r.JoueurID) === String(playerId); })
       .map(convocationToClient_),
+    phaseMasquee: masquee,
   };
 }
 
