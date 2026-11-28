@@ -3053,22 +3053,34 @@
       var n = d.players.filter(function (p) { return p2Of(p) === t.id; }).length;
       return '<span class="p2-chip" style="border-color:' + ((TEAM_COLORS[t.id] || {}).border || '#999') + ';">' + escHtml(t.name) + ' : <b>' + n + '</b></span>';
     }).join('') + '<span class="p2-chip">Sans équipe : <b>' + d.players.filter(function (p) { return !p2Of(p); }).length + '</b></span></div>';
-    var order = function (p) { var i = teams.findIndex(function (t) { return t.id === p.eq1; }); return i < 0 ? 99 : i; };
-    var rows = d.players.slice().sort(function (a, b) { return order(a) - order(b) || (Number(b.points) || 0) - (Number(a.points) || 0) || String(a.nom).localeCompare(String(b.nom)); });
-    html += '<div class="table-scroll"><table class="roster p2-table"><thead><tr><th>Joueur</th><th>Pts</th><th>Équipe P1</th><th>Matchs P1</th><th>Brûlé</th><th title="Journées de phase 1 déjà jouées où le joueur était disponible">Dispo</th><th>Équipe P2</th></tr></thead><tbody>' +
-      rows.map(function (p) {
-        var m = Object.keys(p.matches || {}).sort(function (a, b) { return Number(a) - Number(b); }).map(function (t) { return escHtml(name(t)) + ' ×' + p.matches[t]; }).join(', ');
-        var sel = '<select onchange="setPlayerTeamP2(' + escAttr(JSON.stringify(String(p.id))) + ', this.value, this)"><option value=""' + (p.eq2 === '' ? ' selected' : '') + '>= P1 (' + escHtml(name(p.eq1)) + ')</option>' +
-          teams.map(function (t) { return '<option value="' + t.id + '"' + (p.eq2 !== '' && Number(p.eq2) === t.id ? ' selected' : '') + '>' + escHtml(t.name) + '</option>'; }).join('') +
-          '<option value="0"' + (p.eq2 === '0' ? ' selected' : '') + '>Sans équipe</option></select>';
-        var moved = p.eq2 !== '' && p2Of(p) !== p.eq1;
-        return '<tr' + (moved ? ' class="p2-moved"' : '') + '><td><b>' + escHtml(p.nom) + '</b> ' + escHtml(p.prenom) + (p.categorie ? ' <span style="color:var(--muted);">(' + escHtml(p.categorie) + ')</span>' : '') + '</td>' +
-          '<td>' + escHtml(p.points) + '</td><td>' + escHtml(name(p.eq1)) + '</td>' +
-          '<td>' + (p.total ? '<b>' + p.total + '</b> : ' + m : '<span style="color:var(--muted);">0</span>') + '</td>' +
-          '<td>' + (p.burnedAt ? '<span class="pill ko">' + escHtml(name(p.burnedAt)) + ' et en dessous</span>' : '—') + '</td>' +
-          '<td>' + (p.dispo === null ? '—' : p.dispo + '/' + p.journees) + '</td><td>' + sel + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
-    el.innerHTML = html;
+    // Un cadre par équipe de phase 2 (comme l'effectif de phase 1) : un
+    // joueur change de cadre dès qu'on lui choisit une autre équipe.
+    var head = '<table class="roster p2-table"><thead><tr><th>Joueur</th><th>Pts</th><th>Équipe P1</th><th>Matchs P1</th><th>Brûlé</th><th title="Journées de phase 1 déjà jouées où le joueur était disponible">Dispo</th><th>Équipe P2</th></tr></thead><tbody>';
+    var row = function (p) {
+      var m = Object.keys(p.matches || {}).sort(function (a, b) { return Number(a) - Number(b); }).map(function (t) { return escHtml(name(t)) + ' ×' + p.matches[t]; }).join(', ');
+      var sel = '<select onchange="setPlayerTeamP2(' + escAttr(JSON.stringify(String(p.id))) + ', this.value, this)"><option value=""' + (p.eq2 === '' ? ' selected' : '') + '>= P1 (' + escHtml(name(p.eq1)) + ')</option>' +
+        teams.map(function (t) { return '<option value="' + t.id + '"' + (p.eq2 !== '' && Number(p.eq2) === t.id ? ' selected' : '') + '>' + escHtml(t.name) + '</option>'; }).join('') +
+        '<option value="0"' + (p.eq2 === '0' ? ' selected' : '') + '>Sans équipe</option></select>';
+      var moved = p2Of(p) !== p.eq1;
+      return '<tr' + (moved ? ' class="p2-moved" title="Change d\'équipe par rapport à la phase 1"' : '') + '><td><b>' + escHtml(p.nom) + '</b> ' + escHtml(p.prenom) + (p.categorie ? ' <span style="color:var(--muted);">(' + escHtml(p.categorie) + ')</span>' : '') + '</td>' +
+        '<td>' + escHtml(p.points) + '</td><td>' + escHtml(name(p.eq1)) + (moved ? ' →' : '') + '</td>' +
+        '<td>' + (p.total ? '<b>' + p.total + '</b> : ' + m : '<span style="color:var(--muted);">0</span>') + '</td>' +
+        '<td>' + (p.burnedAt ? '<span class="pill ko">' + escHtml(name(p.burnedAt)) + ' et en dessous</span>' : '—') + '</td>' +
+        '<td>' + (p.dispo === null ? '—' : p.dispo + '/' + p.journees) + '</td><td>' + sel + '</td></tr>';
+    };
+    var byPoints = function (a, b) { return (Number(b.points) || 0) - (Number(a.points) || 0) || String(a.nom).localeCompare(String(b.nom)); };
+    var frame = function (title, color, list) {
+      var c = color || { border: '#999', bg: '#f5f5f5' };
+      return '<div class="team-frame" style="--team-border:' + c.border + ';--team-bg:' + c.bg + ';">' +
+        '<h3 class="team-frame-title">' + title + ' <span style="font-weight:400;color:var(--muted);">(' + list.length + ' joueur' + (list.length > 1 ? 's' : '') + ')</span></h3>' +
+        (list.length ? '<div class="table-scroll">' + head + list.sort(byPoints).map(row).join('') + '</tbody></table></div>'
+          : '<p style="color:var(--muted);font-size:13px;margin:0;">Aucun joueur pour le moment.</p>') + '</div>';
+    };
+    teams.forEach(function (t) {
+      html += frame(escHtml(t.name) + (t.division ? ' — ' + escHtml(t.division) : ''), TEAM_COLORS[t.id], d.players.filter(function (p) { return p2Of(p) === t.id; }));
+    });
+    html += frame('Sans équipe', null, d.players.filter(function (p) { return !p2Of(p); }));
+    setHtmlKeepingPosition(el, html);
   }
   function setPlayerTeamP2(id, value, sel) {
     callServer('setPlayerTeamP2', [id, value]).then(function () {
