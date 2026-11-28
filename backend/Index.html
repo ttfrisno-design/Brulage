@@ -2944,7 +2944,12 @@
     if (!el || !d) return;
     var teams = friTeams();
     var name = function (id) { var t = teamById(Number(id)); return t ? t.name : 'Sans équipe'; };
-    var p2Of = function (p) { return p.eq2 === '' ? p.eq1 : (Number(p.eq2) || null); };
+    // Comme l'effectif de phase 1 : une équipe qui n'est pas une équipe FRI
+    // du club (vide, ancienne équipe CDR / CJ, équipe supprimée) = « Sans
+    // équipe » ; sinon le joueur n'apparaîtrait dans aucun cadre.
+    var fri = function (id) { id = Number(id); return teams.some(function (t) { return t.id === id; }) ? id : null; };
+    d.players.forEach(function (p) { p.eq1 = fri(p.eq1); });
+    var p2Of = function (p) { return p.eq2 === '' ? p.eq1 : fri(p.eq2); };
     var html = d.publiee
       ? '<div class="p2-status ok">✅ <b>Phase 2 publiée</b> : visible des joueurs et des capitaines. <button class="btn-sm" onclick="setPhase2Publiee(false)">Remasquer</button></div>'
       : '<div class="p2-status">🔒 <b>Phase 2 en préparation</b> : visible seulement par l\'administrateur. <button class="btn-sm fill" onclick="setPhase2Publiee(true)">Publier la phase 2</button></div>';
