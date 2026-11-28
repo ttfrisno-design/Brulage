@@ -322,6 +322,33 @@ catégorie administrative ou sportive.
 - **Côté serveur** : `completerJoueurs` exige la session administrateur et
   revérifie que chaque case est vide avant de l'écrire.
 
+## Préparer la phase 2 pendant la phase 1
+
+L'administrateur prépare la phase 2 sans toucher à la phase 1. L'effectif
+est le même pour les deux phases.
+- **Équipe de chaque joueur en phase 2** : *Effectif › 🔄 Effectif de la
+  phase 2*, colonne O « EquipeP2 » de l'onglet Joueurs. L'en-tête est ajouté
+  seul, les données existantes ne sont pas modifiées.
+  - vide = même équipe qu'en phase 1 ;
+  - `0` = sans équipe.
+
+  L'équipe de phase 1 n'est jamais modifiée.
+- **Statistiques de phase 1** affichées pour chaque joueur :
+  - matchs joués par équipe et au total ;
+  - brûlage en fin de phase 1 ;
+  - journées où il était disponible ;
+  - effectif prévu de chaque équipe.
+- **Dates** : *Dates & Réglages* (phase 2).
+- **Compositions** : *Brûlage › Phase 2 🔒 en préparation*. Les cadres
+  d'équipe suivent les équipes de phase 2.
+- **Visibilité** : tant que la phase 2 n'est pas publiée (Config
+  « Phase2Publiee »), joueurs et capitaines ne voient que la phase 1, et
+  `getPlayerData` ne renvoie rien pour la phase 2.
+- **Publication** : le bouton « Publier la phase 2 » la rend visible. Les
+  joueurs et capitaines sont alors rattachés à leur équipe de phase 2, et
+  l'appli s'ouvre sur la phase 2 une fois la phase 1 terminée.
+  « Remasquer » est possible.
+
 ## Brûlage non rétroactif et matchs passés
 
 Une case n'est orange (brûlé) que si le joueur était **déjà brûlé à cette
