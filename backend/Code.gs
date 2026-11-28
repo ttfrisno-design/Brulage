@@ -20,7 +20,7 @@
 // "group" identifie l'ensemble de dates (jour de match) partagé par les équipes.
 // Version du script (affichée au comité et dans l'admin) : permet de savoir
 // quels clubs ont recollé la dernière version de Code.gs.
-const REBONTT_VERSION = '2026.11.20';
+const REBONTT_VERSION = '2026.11.28';
 
 // Équipes par défaut (celles du FRI). Chaque club règle les siennes dans
 // l'onglet « Equipes » de son classeur (créé avec ces valeurs) : ID, Nom,
@@ -112,6 +112,9 @@ const API_FUNCTIONS_ = {
   getPlayerData: getPlayerData,
   setAvailability: setAvailability,
   getAdminData: getAdminData,
+  getPhase2Prep: getPhase2Prep,
+  setPlayerTeamP2: setPlayerTeamP2,
+  setPhase2Publiee: setPhase2Publiee,
   setAssignment: setAssignment,
   setAssignments: setAssignments,
   resetPhaseAssignments: resetPhaseAssignments,
@@ -322,7 +325,7 @@ function getDataSpreadsheetUrl() {
 // répondre"). On ne la fait donc plus qu'une fois par exécution, et au plus
 // une fois par heure (mémorisé dans le cache du script).
 let sheetsChecked_ = false;
-const SHEETS_CHECK_CACHE_KEY_ = 'SHEETS_CHECKED_V23';
+const SHEETS_CHECK_CACHE_KEY_ = 'SHEETS_CHECKED_V24';
 
 function ensureSheets_() {
   loadTeams_();
@@ -492,6 +495,12 @@ function ensureSheetsNow_() {
   // réservées à certaines années (Circuit Jeunes) : en-tête seulement.
   if (players.getLastColumn() < 14) {
     players.getRange(1, 14).setValue('Naissance');
+  }
+  // Colonne O "EquipeP2" : équipe du joueur en phase 2, préparée par
+  // l'administrateur pendant la phase 1 (vide = même équipe qu'en phase 1,
+  // 0 = sans équipe). En-tête seulement.
+  if (players.getLastColumn() < 15) {
+    players.getRange(1, 15).setValue('EquipeP2');
   }
 
   // Réglages des compétitions individuelles, ajoutés à la feuille Config
@@ -940,8 +949,8 @@ function login(pin) {
     isCaptain: isCaptain,
     playerId: match.ID,
     name: match.Prénom + ' ' + match.Nom,
-    homeTeam: Number(match.EquipeDomicile) || null,
-    captainTeamId: isCaptain ? (Number(match.EquipeDomicile) || null) : null,
+    homeTeam: playerTeam_(match, currentPhase_()),
+    captainTeamId: isCaptain ? playerTeam_(match, currentPhase_()) : null,
     config: getStaticConfig(),
   };
 }
@@ -1088,6 +1097,7 @@ function getStaticConfig() {
     if (m && String(r.Valeur || '').trim()) poolLinks[Number(m[2]) + '|' + Number(m[1])] = String(r.Valeur).trim();
   });
   return { teams: TEAMS, dates: dates, journeeByDate: journeeByDate, rencontres: rencontres, ffttLink: String(readConfigValue_('LienFicheFFTT', '') || ''),
+    phase2Publiee: phase2Publiee_(),
     siteClub: String(readConfigValue_('SiteClub', '') || ''), poolLinks: poolLinks };
 }
 
@@ -1139,6 +1149,103 @@ function setAdminPin(newPin) {
 // CALCUL DU BRÛLAGE
 // ----------------------------------------------------------------------------------
 
+// ----------------------------------------------------------------------------------
+// PRÉPARATION DE LA PHASE 2
+// ----------------------------------------------------------------------------------
+// Pendant la phase 1, l'administrateur prépare la phase 2 (dates, équipe de
+// chaque joueur, compositions) sans toucher à la phase 1 : tant qu'elle n'est
+// pas publiée (Config « Phase2Publiee »), les joueurs et capitaines ne voient
+// que la phase 1. Même effectif ; l'équipe de phase 2 est en colonne O
+// « EquipeP2 » (vide = même équipe qu'en phase 1, 0 = sans équipe).
+
+function phase2Publiee_() {
+  return /^(oui|1|true|yes)$/i.test(String(readConfigValue_('Phase2Publiee', '') || '').trim());
+}
+/** Phase en cours pour les joueurs : 2 une fois publiée, sinon 1. */
+function currentPhase_() {
+  return phase2Publiee_() ? 2 : 1;
+}
+/** Équipe du joueur pour une phase (null = sans équipe). */
+function playerTeam_(p, phase) {
+  const p2 = p.EquipeP2;
+  if (Number(phase) === 2 && p2 !== '' && p2 !== null && p2 !== undefined) return Number(p2) || null;
+  return Number(p.EquipeDomicile) || null;
+}
+
+/** Admin : effectif de phase 2 avec les statistiques de phase 1 de chaque
+ * joueur (matchs par équipe, brûlage en fin de phase 1, disponibilité). */
+function getPhase2Prep() {
+  ensureSheets_();
+  const cfg = getStaticConfig();
+  const today = todayStart_();
+  const assign1 = readTable_('Affectations').filter(function (r) { return Number(r.Phase) === 1; });
+  const avail1 = readTable_('Disponibilites').filter(function (r) { return Number(r.Phase) === 1; });
+  const byPlayer = {};
+  assign1.forEach(function (r) {
+    const k = String(r.JoueurID), t = Number(r.EquipeJouee);
+    if (!t) return;
+    byPlayer[k] = byPlayer[k] || {};
+    byPlayer[k][t] = (byPlayer[k][t] || 0) + 1;
+  });
+  const indispo = {};
+  avail1.forEach(function (r) { if (r.Statut === 'Indisponible') indispo[String(r.JoueurID) + '|' + r.Date] = true; });
+  // Journées de phase 1 déjà jouées, par groupe de dates.
+  const pastByGroup = {};
+  Object.keys(cfg.dates[1] || {}).forEach(function (g) {
+    pastByGroup[g] = (cfg.dates[1][g] || []).filter(function (d) { const x = parseFrDate_(d); return x && x < today; });
+  });
+  const teamById = {};
+  TEAMS.forEach(function (t) { teamById[t.id] = t; });
+  const players = readTable_('Joueurs')
+    .filter(function (p) { return p.Actif !== false && p.Actif !== 'FAUX' && p.Actif !== 'NON' && String(p.Nom || p.Prénom || '').trim(); })
+    .map(function (p) {
+      const k = String(p.ID);
+      const matches = byPlayer[k] || {};
+      const total = Object.keys(matches).reduce(function (n, t) { return n + matches[t]; }, 0);
+      const burned = computeBurnedTeams_(matches);
+      const burnedAt = TEAMS.filter(function (t) { return t.kind === 'FRI' && burned[t.id]; }).map(function (t) { return t.id; })[0] || null;
+      const eq1 = Number(p.EquipeDomicile) || null;
+      const grp = eq1 && teamById[eq1] ? teamById[eq1].group : '';
+      const past = pastByGroup[grp] || [];
+      const dispo = past.filter(function (d) { return !indispo[k + '|' + d]; }).length;
+      const p2 = p.EquipeP2;
+      return {
+        id: p.ID, nom: String(p.Nom || ''), prenom: String(p.Prénom || ''), categorie: String(p.Catégorie || ''),
+        points: p.Points === '' || p.Points === undefined || p.Points === null ? '' : Number(p.Points) || '',
+        eq1: eq1, eq2: p2 === '' || p2 === null || p2 === undefined ? '' : String(Number(p2) || 0),
+        matches: matches, total: total, burnedAt: burnedAt,
+        dispo: past.length ? dispo : null, journees: past.length,
+      };
+    });
+  return { publiee: phase2Publiee_(), players: players };
+}
+
+/** Admin : équipe d'un joueur en phase 2 ('' = comme en phase 1, 0 = sans
+ * équipe). Ne touche pas à son équipe de phase 1. */
+function setPlayerTeamP2(id, teamId) {
+  ensureSheets_();
+  const v = teamId === '' || teamId === null || teamId === undefined ? '' : (Number(teamId) || 0);
+  if (v && !TEAMS.some(function (t) { return t.id === v && t.kind === 'FRI'; })) throw new Error('Équipe inconnue.');
+  const sheet = ss_().getSheetByName('Joueurs');
+  const ids = sheet.getRange(1, 1, sheet.getLastRow(), 1).getValues();
+  for (let i = 1; i < ids.length; i++) {
+    if (String(ids[i][0]) === String(id)) {
+      sheet.getRange(i + 1, 15).setValue(v === '' ? '' : v);
+      bumpDataVersion_();
+      return { ok: true };
+    }
+  }
+  throw new Error('Joueur introuvable.');
+}
+
+/** Admin : publie (ou remasque) la phase 2 pour les joueurs et capitaines. */
+function setPhase2Publiee(publiee) {
+  ensureSheets_();
+  writeConfig_('Phase2Publiee', publiee ? 'oui' : 'non');
+  bumpDataVersion_();
+  return getPhase2Prep();
+}
+
 /**
  * matchesByTeam: { teamId: nombre de matchs joués dans cette équipe (phase en cours) }
  * Retourne { teamId: bool } -> true si le joueur est "brûlé" pour cette équipe
@@ -1165,6 +1272,10 @@ function computeBurnedTeams_(matchesByTeam) {
 
 function getPlayerData(playerId, phase) {
   ensureSheets_();
+  // Phase 2 en préparation : rien n'est montré aux joueurs.
+  if (Number(phase) === 2 && !phase2Publiee_()) {
+    return { availability: {}, assignments: {}, burned: computeBurnedTeams_({}), matchesByTeam: {}, categorie: '', convocations: [], phaseMasquee: true };
+  }
   const avail = readTable_('Disponibilites').filter(function (r) {
     return String(r.JoueurID) === String(playerId) && Number(r.Phase) === Number(phase);
   });
@@ -1274,7 +1385,7 @@ function getAdminData(phase) {
         id: p.ID,
         nom: p.Nom,
         prenom: p.Prénom,
-        homeTeam: Number(p.EquipeDomicile) || null,
+        homeTeam: playerTeam_(p, phase),
         categorie: String(p.Catégorie || ''),
         points: p.Points === '' || p.Points === undefined || p.Points === null ? '' : Number(p.Points) || '',
         availability: availByPlayer[p.ID] || {},
@@ -2611,7 +2722,7 @@ function getProfile(playerId) {
   const points = p.Points === '' || p.Points === undefined ? null : Number(p.Points) || null;
   const template = String(readConfigValue_('LienFicheFFTT', '') || '');
   return {
-    nom: p.Nom, prenom: p.Prénom, homeTeam: Number(p.EquipeDomicile) || null,
+    nom: p.Nom, prenom: p.Prénom, homeTeam: playerTeam_(p, currentPhase_()),
     categorie: String(p.Catégorie || ''),
     capitaine: p.Capitaine === true || p.Capitaine === 'VRAI' || p.Capitaine === 'TRUE',
     licence: licence,
