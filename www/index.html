@@ -532,6 +532,8 @@
     .cat-chips input { accent-color: var(--tc); margin: 0; }
     label small { font-weight: 400; color: var(--muted); }
     footer.hint { text-align: center; color: var(--muted); font-size: 12px; margin: 20px 0; }
+    p.guide-link { text-align: center; font-size: 13px; margin: -8px 0 24px; padding-bottom: env(safe-area-inset-bottom); }
+    p.guide-link a { color: var(--blue, #1565c0); font-weight: 600; text-decoration: none; }
     @media (max-width: 640px) {
       main { padding: 10px; }
       .add-player-row { grid-template-columns: 1fr; }
@@ -971,6 +973,7 @@
   </div>
 
   <footer class="hint" id="clubFooter">FRI — Foyer Rural d'Isneauville · Gestion des brûlages</footer>
+  <p class="hint guide-link"><a href="https://rebontt.fr/guide.pdf" target="_blank" rel="noopener">📘 Guide d'utilisation (PDF) : joueurs, capitaines, responsables</a></p>
 
 <script src="clubs.js"></script>
 <script src="config.js"></script>
