@@ -928,7 +928,7 @@
         </div>
         <div class="card adm-card ac-amber">
           <h2>🏆 Divisions des équipes</h2>
-          <p class="ac-intro">À la fin de chaque phase, une équipe peut monter ou descendre. Indiquez la division de chaque équipe en phase 2 : la phase 1 garde la sienne. Phase 2 vide = même division qu'en phase 1.</p>
+          <p class="ac-intro">À la fin de chaque phase, une équipe peut monter ou descendre. Indiquez sa division en phase 2 et les dates qu'elle suit (par exemple, une Régionale joue aux dates des Régionales) : la phase 1 garde les siennes. Vide = comme en phase 1.</p>
           <div class="table-scroll"><table class="pool-links" id="teamDivisions"></table></div>
           <datalist id="divisionList"></datalist>
           <button class="secondary" style="margin-top:10px;" onclick="saveTeamDivisions()">Enregistrer les divisions</button>
@@ -995,6 +995,23 @@
     // les 20s) n'écrase des saisies en cours ou ne crée des conflits.
     pendingAssignments: {},
   };
+  // Réglages des équipes selon la phase affichée : en phase 2, une équipe qui
+  // monte ou descend change de division et souvent de groupe de dates (jour,
+  // heure). STATE.config.teams reflète toujours la phase STATE.phase.
+  (function () {
+    var phase = STATE.phase, config = STATE.config;
+    Object.defineProperty(STATE, 'phase', { enumerable: true,
+      get: function () { return phase; }, set: function (v) { phase = v; applyTeamPhase(); } });
+    Object.defineProperty(STATE, 'config', { enumerable: true,
+      get: function () { return config; }, set: function (v) { config = v; applyTeamPhase(); } });
+  })();
+  function applyTeamPhase() {
+    var ph = STATE.phase === 2 ? 2 : 1;
+    ((STATE.config && STATE.config.teams) || []).forEach(function (t) {
+      var v = t.phases && t.phases[ph];
+      if (v) { t.division = v.division; t.group = v.group; t.day = v.day; t.time = v.time; }
+    });
+  }
 
   var GROUP_LABEL = { A: 'Régional 3 (Dim.)', B: 'Départemental 1/2 (Ven. 20h)', C: 'Départemental 3/4 (Ven. 20h)' };
   // Libellé d'un groupe de dates, déduit des équipes du club (onglet
@@ -1024,7 +1041,8 @@
   // équipe peut monter ou descendre entre la phase 1 et la phase 2.
   function teamDiv(t, phase) {
     if (!t) return '';
-    return Number(phase || STATE.phase) === 2 && t.division2 ? t.division2 : t.division;
+    var v = t.phases && t.phases[Number(phase || STATE.phase) === 2 ? 2 : 1];
+    return v ? v.division : t.division;
   }
 
   // Une couleur par équipe, pour encadrer/distinguer visuellement les
@@ -4905,39 +4923,68 @@
   var DIVISIONS_COURANTES = ['Pro A', 'Pro B', 'Nationale 1', 'Nationale 2', 'Nationale 3', 'Pré-nationale',
     'Régional 1', 'Régional 2', 'Régional 3', 'Régional 4', 'Pré-régional',
     'Départemental 1', 'Départemental 2', 'Départemental 3', 'Départemental 4', 'Départemental 5'];
+  // Réglages d'une équipe pour une phase (sans dépendre de la phase affichée).
+  function teamPh(t, ph) {
+    return (t.phases && t.phases[ph]) || { division: t.division, group: t.group, day: t.day, time: t.time };
+  }
+  // Libellé d'un groupe de dates d'après les équipes qui y jouent en phase 1.
+  function groupLabelP1(g) {
+    var teams = friTeams().filter(function (t) { return teamPh(t, 1).group === g; });
+    var divs = [];
+    teams.forEach(function (t) { var d = teamPh(t, 1).division; if (d && divs.indexOf(d) < 0) divs.push(d); });
+    var t0 = teams[0] ? teamPh(teams[0], 1) : null;
+    return 'Dates ' + g + (divs.length ? ' (' + divs.join(', ') + (t0 && t0.day ? ' · ' + t0.day.toLowerCase() : '') + ')' : '');
+  }
   function renderTeamDivisions() {
     var el = document.getElementById('teamDivisions');
     if (!el) return;
     var dl = document.getElementById('divisionList');
     var all = DIVISIONS_COURANTES.slice();
-    friTeams().forEach(function (t) { [t.division, t.division2].forEach(function (d) { if (d && all.indexOf(d) < 0) all.push(d); }); });
+    friTeams().forEach(function (t) { [teamPh(t, 1).division, teamPh(t, 2).division].forEach(function (d) { if (d && all.indexOf(d) < 0) all.push(d); }); });
     if (dl) dl.innerHTML = all.map(function (d) { return '<option value="' + escAttr(d) + '">'; }).join('');
-    el.innerHTML = '<tr><th></th><th>Phase 1</th><th>Phase 2</th></tr>' + friTeams().map(function (t) {
+    el.innerHTML = '<tr><th></th><th>Division phase 1</th><th>Division phase 2</th><th>Dates phase 2</th></tr>' + friTeams().map(function (t) {
+      var p1 = teamPh(t, 1), p2 = teamPh(t, 2);
       return '<tr><td><b>' + escHtml(t.name) + '</b></td>' +
-        '<td><input type="text" list="divisionList" data-team="' + t.id + '" data-phase="1" value="' + escAttr(t.division || '') + '"></td>' +
-        '<td><input type="text" list="divisionList" data-team="' + t.id + '" data-phase="2" value="' + escAttr(t.division2 || '') + '" placeholder="' + '= phase 1"></td></tr>';
+        '<td><input type="text" list="divisionList" data-team="' + t.id + '" data-phase="1" value="' + escAttr(p1.division || '') + '"></td>' +
+        '<td><input type="text" list="divisionList" data-team="' + t.id + '" data-phase="2" value="' + escAttr(p2.division !== p1.division ? p2.division : '') + '" placeholder="= phase 1" onchange="suggestGroupP2(this)"></td>' +
+        '<td><select data-team="' + t.id + '" data-phase="g2">' + GROUPS.map(function (g) {
+          return '<option value="' + g + '"' + (p2.group === g ? ' selected' : '') + '>' + escHtml(groupLabelP1(g)) + '</option>';
+        }).join('') + '</select></td></tr>';
     }).join('');
+  }
+  // Division de phase 2 saisie : propose les dates des équipes de même
+  // niveau en phase 1 (Régional 4 -> dates des Régionales).
+  function suggestGroupP2(inp) {
+    var v = inp.value.trim(); if (!v) return;
+    var niveau = function (d) { return String(d || '').toLowerCase().replace(/[^a-zéèêàç-]+.*$/, '').replace(/^pré-?/, ''); };
+    var same = friTeams().find(function (t) { return teamPh(t, 1).division === v; }) ||
+      friTeams().find(function (t) { return niveau(teamPh(t, 1).division) === niveau(v); });
+    if (!same) return;
+    var sel = document.querySelector('#teamDivisions select[data-team="' + inp.dataset.team + '"]');
+    if (sel) sel.value = teamPh(same, 1).group;
   }
   function saveTeamDivisions() {
     var rows = {};
-    Array.prototype.forEach.call(document.querySelectorAll('#teamDivisions input'), function (inp) {
+    Array.prototype.forEach.call(document.querySelectorAll('#teamDivisions input, #teamDivisions select'), function (inp) {
       var id = inp.dataset.team;
       rows[id] = rows[id] || { id: Number(id) };
-      rows[id][inp.dataset.phase === '1' ? 'd1' : 'd2'] = inp.value.replace(/\s+/g, ' ').trim();
+      rows[id][{ '1': 'd1', '2': 'd2', 'g2': 'g2' }[inp.dataset.phase]] = inp.value.replace(/\s+/g, ' ').trim();
     });
     var list = Object.keys(rows).map(function (k) { return rows[k]; }).filter(function (r) {
       var t = friTeams().find(function (x) { return x.id === r.id; }) || {};
-      var d2 = r.d2 === r.d1 ? '' : r.d2;
-      return r.d1 !== (t.division || '') || d2 !== (t.division2 || '');
+      var p1 = teamPh(t, 1), p2 = teamPh(t, 2);
+      return r.d1 !== (p1.division || '') || (r.d2 || r.d1) !== (p2.division || '') || r.g2 !== p2.group;
     });
     if (!list.length) { alert('Aucune modification.'); return; }
     if (list.some(function (r) { return !r.d1; })) { alert('La division de phase 1 ne peut pas être vide.'); return; }
     callServer('setTeamDivisions', [list]).then(function (teams) {
       (teams || []).forEach(function (nt) {
         var t = STATE.config.teams.find(function (x) { return x.id === nt.id; });
-        if (t) { t.division = nt.division; t.division2 = nt.division2; }
+        if (t) { t.phases = nt.phases; t.division2 = nt.division2; t.group2 = nt.group2; }
       });
+      applyTeamPhase();
       renderTeamDivisions();
+      renderDatesEditor();
       populateTeamSelect();
       renderBurnTable();
       loadRoster();
