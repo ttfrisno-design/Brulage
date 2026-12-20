@@ -20,11 +20,12 @@
 // "group" identifie l'ensemble de dates (jour de match) partagé par les équipes.
 // Version du script (affichée au comité et dans l'admin) : permet de savoir
 // quels clubs ont recollé la dernière version de Code.gs.
-const REBONTT_VERSION = '2026.11.28b';
+const REBONTT_VERSION = '2026.12.20';
 
 // Équipes par défaut (celles du FRI). Chaque club règle les siennes dans
 // l'onglet « Equipes » de son classeur (créé avec ces valeurs) : ID, Nom,
-// Division, Jour, Heure, Groupe de dates (A, B ou C).
+// Division, Jour, Heure, Groupe de dates (A, B ou C), Division en phase 2
+// (colonne G, vide = même division qu'en phase 1 : montée ou descente).
 const DEFAULT_TEAMS_ = [
   { id: 1, name: 'FRI1', division: 'Régional 3',      day: 'Dimanche', time: '',      group: 'A' },
   { id: 2, name: 'FRI2', division: 'Départemental 1',  day: 'Vendredi', time: '20:00', group: 'B' },
@@ -40,7 +41,7 @@ const DEFAULT_TEAMS_ = [
   // de l'inscription — voir COMPETITION_TEAMS_.)
 ];
 const TEAMS = DEFAULT_TEAMS_.map(function (t) { return Object.assign({ kind: 'FRI' }, t); });
-const TEAMS_HEADERS_ = ['ID', 'Nom', 'Division', 'Jour', 'Heure', 'Groupe'];
+const TEAMS_HEADERS_ = ['ID', 'Nom', 'Division', 'Jour', 'Heure', 'Groupe', 'Division P2'];
 let teamsLoaded_ = false;
 /** Équipes du club lues dans l'onglet « Equipes » (une fois par exécution) ;
  * à défaut, celles par défaut. */
@@ -49,8 +50,9 @@ function loadTeams_() {
   teamsLoaded_ = true;
   const sh = ss_().getSheetByName('Equipes');
   if (!sh || sh.getLastRow() < 2) return;
-  const list = sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues().map(function (r) {
-    return { id: Number(r[0]), name: String(r[1] || '').trim(), division: String(r[2] || '').trim(), day: String(r[3] || '').trim(),
+  const nc = Math.min(7, Math.max(6, sh.getLastColumn()));
+  const list = sh.getRange(2, 1, sh.getLastRow() - 1, nc).getValues().map(function (r) {
+    return { id: Number(r[0]), name: String(r[1] || '').trim(), division: String(r[2] || '').trim(), division2: String(r[6] || '').trim(), day: String(r[3] || '').trim(),
       time: r[4] instanceof Date ? Utilities.formatDate(r[4], Session.getScriptTimeZone(), 'HH:mm') : String(r[4] || '').trim(),
       group: String(r[5] || '').trim().toUpperCase(), kind: 'FRI' };
   }).filter(function (t) { return t.id > 0 && t.name && ['A', 'B', 'C'].indexOf(t.group) >= 0; });
@@ -115,6 +117,7 @@ const API_FUNCTIONS_ = {
   getPhase2Prep: getPhase2Prep,
   setPlayerTeamP2: setPlayerTeamP2,
   setPhase2Publiee: setPhase2Publiee,
+  setTeamDivisions: setTeamDivisions,
   setAssignment: setAssignment,
   setAssignments: setAssignments,
   resetPhaseAssignments: resetPhaseAssignments,
@@ -325,7 +328,7 @@ function getDataSpreadsheetUrl() {
 // répondre"). On ne la fait donc plus qu'une fois par exécution, et au plus
 // une fois par heure (mémorisé dans le cache du script).
 let sheetsChecked_ = false;
-const SHEETS_CHECK_CACHE_KEY_ = 'SHEETS_CHECKED_V24';
+const SHEETS_CHECK_CACHE_KEY_ = 'SHEETS_CHECKED_V25';
 
 function ensureSheets_() {
   loadTeams_();
@@ -369,10 +372,14 @@ function ensureSheetsNow_() {
   if (!ss.getSheetByName('Equipes')) {
     const eq = ss.insertSheet('Equipes');
     textFmt_(eq.getRange(1, 1, 30, 6));
-    eq.getRange(1, 1, DEFAULT_TEAMS_.length + 1, 6).setValues([TEAMS_HEADERS_].concat(DEFAULT_TEAMS_.map(function (t) {
-      return [String(t.id), t.name, t.division, t.day, t.time, t.group];
+    eq.getRange(1, 1, DEFAULT_TEAMS_.length + 1, 7).setValues([TEAMS_HEADERS_].concat(DEFAULT_TEAMS_.map(function (t) {
+      return [String(t.id), t.name, t.division, t.day, t.time, t.group, ''];
     })));
     eq.setFrozenRows(1);
+  } else {
+    // Colonne G « Division P2 » (en-tête seulement : les équipes ne changent pas).
+    const eqs = ss.getSheetByName('Equipes');
+    if (String(eqs.getRange(1, 7).getValue() || '').trim() === '') eqs.getRange(1, 7).setValue('Division P2');
   }
 
   // --- Config ---
@@ -1004,7 +1011,7 @@ function getClubInfo() {
     version: REBONTT_VERSION,
     adhesion: { ouvert: !/^(non|0|false|fermé|ferme)$/i.test(v('AdhOuvert') || 'oui'), saison: v('AdhSaison') || defaultSaison_() },
     teams: TEAMS.filter(function (t) { return t.kind === 'FRI'; })
-      .map(function (t) { return { name: t.name, division: t.division, day: t.day, time: t.time }; }),
+      .map(function (t) { return { name: t.name, division: teamDivision_(t, currentPhase_()), day: t.day, time: t.time }; }),
   };
 }
 
@@ -1161,6 +1168,36 @@ function setAdminPin(newPin) {
 function phase2Publiee_() {
   return /^(oui|1|true|yes)$/i.test(String(readConfigValue_('Phase2Publiee', '') || '').trim());
 }
+/** Division d'une équipe pour une phase (montée ou descente en phase 2). */
+function teamDivision_(t, phase) {
+  return Number(phase) === 2 && t.division2 ? t.division2 : t.division;
+}
+
+/** Admin : divisions des équipes pour chaque phase. divisions =
+ * [{ id, d1, d2 }] (d2 vide = même division qu'en phase 1). N'écrit que les
+ * colonnes Division (C) et Division P2 (G) de l'onglet « Equipes ». */
+function setTeamDivisions(divisions) {
+  ensureSheets_();
+  const sh = ss_().getSheetByName('Equipes');
+  if (!sh || sh.getLastRow() < 2) throw new Error('Onglet « Equipes » introuvable.');
+  const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  const clean = function (v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 60); };
+  (divisions || []).forEach(function (d) {
+    const d1 = clean(d.d1), d2 = clean(d.d2);
+    if (!d1) throw new Error('La division de phase 1 ne peut pas être vide.');
+    for (let i = 0; i < ids.length; i++) {
+      if (Number(ids[i][0]) === Number(d.id)) {
+        sh.getRange(i + 2, 3).setValue(d1);
+        sh.getRange(i + 2, 7).setValue(d2 === d1 ? '' : d2);
+        return;
+      }
+    }
+    throw new Error('Équipe inconnue : ' + d.id);
+  });
+  teamsLoaded_ = false; loadTeams_();
+  return TEAMS.filter(function (t) { return t.kind === 'FRI'; });
+}
+
 /** Phase en cours pour les joueurs : 2 une fois publiée, sinon 1. */
 function currentPhase_() {
   return phase2Publiee_() ? 2 : 1;
@@ -4260,7 +4297,7 @@ function initialiserClubEssai() {
     const eq = ss_().getSheetByName('Equipes');
     const teams = [[1, 'Equip1', 'Régional 3', 'Dimanche', '', 'A'], [2, 'Equip2', 'Départemental 1', 'Vendredi', '20:00', 'B'],
       [3, 'Equip3', 'Départemental 2', 'Vendredi', '20:00', 'B'], [4, 'Equip4', 'Départemental 3', 'Vendredi', '20:00', 'C']];
-    if (eq.getLastRow() > 1) eq.getRange(2, 1, eq.getLastRow() - 1, 6).clearContent();
+    if (eq.getLastRow() > 1) eq.getRange(2, 1, eq.getLastRow() - 1, Math.min(7, eq.getLastColumn())).clearContent();
     textFmt_(eq.getRange(2, 1, teams.length, 6)).setValues(teams.map(function (r) { return r.map(String); }));
     teamsLoaded_ = false; loadTeams_();
   });

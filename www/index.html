@@ -945,6 +945,13 @@
           <input type="text" id="clubSiteInput" placeholder="https://…">
           <button class="secondary" style="margin-top:10px;" onclick="saveClubSite()">Enregistrer</button>
         </div>
+        <div class="card adm-card ac-amber">
+          <h2>🏆 Divisions des équipes</h2>
+          <p class="ac-intro">À la fin de chaque phase, une équipe peut monter ou descendre. Indiquez la division de chaque équipe en phase 2 : la phase 1 garde la sienne. Phase 2 vide = même division qu'en phase 1.</p>
+          <div class="table-scroll"><table class="pool-links" id="teamDivisions"></table></div>
+          <datalist id="divisionList"></datalist>
+          <button class="secondary" style="margin-top:10px;" onclick="saveTeamDivisions()">Enregistrer les divisions</button>
+        </div>
         <div class="card adm-card ac-orange">
           <h2>🗂️ Liens des poules</h2>
           <p class="ac-intro">Adresse de la page de la poule de chaque équipe (FFTT ou PingPocket). Dans le tableau de brûlage, le nom de l'adversaire sous chaque date devient un lien vers cette page.</p>
@@ -1015,7 +1022,7 @@
     var teams = ((STATE.config && STATE.config.teams) || []).filter(function (t) { return t.group === g && isFriTeam(t); });
     if (!teams.length) return court ? GROUP_LABEL[g].replace(/\s*\(.*\)$/, '') : GROUP_LABEL[g];
     var divs = [];
-    teams.forEach(function (t) { if (t.division && divs.indexOf(t.division) < 0) divs.push(t.division); });
+    teams.forEach(function (t) { var dv = teamDiv(t); if (dv && divs.indexOf(dv) < 0) divs.push(dv); });
     var m = divs.map(function (d) { return d.match(/^(.*?)\s*(\d+)$/); });
     var div = divs.length > 1 && m.every(function (x) { return x && x[1] === m[0][1]; })
       ? m[0][1] + ' ' + m.map(function (x) { return x[2]; }).sort().join('/') : divs.join(' / ');
@@ -1032,6 +1039,12 @@
   // contenir d'anciennes équipes CDR / CJ : on les ignore).
   function isFriTeam(t) { return !t.kind || t.kind === 'FRI'; }
   function friTeams() { return STATE.config.teams.filter(isFriTeam); }
+  // Division d'une équipe pour une phase (phase affichée par défaut) : une
+  // équipe peut monter ou descendre entre la phase 1 et la phase 2.
+  function teamDiv(t, phase) {
+    if (!t) return '';
+    return Number(phase || STATE.phase) === 2 && t.division2 ? t.division2 : t.division;
+  }
 
   // Une couleur par équipe, pour encadrer/distinguer visuellement les
   // colonnes du tableau de brûlage (bordure + fond léger de la même teinte).
@@ -1735,6 +1748,7 @@
       document.getElementById('clubSiteInput').value = STATE.config.siteClub || '';
       renderClubAppLink();
       renderPoolLinks();
+      renderTeamDivisions();
       loadHelloAssoStatus();
       loadPushStatus();
     } else {
@@ -2579,7 +2593,7 @@
       var guestPlayers = guestPlayersForTeam(STATE.adminData, t.id);
       var c = TEAM_COLORS[t.id] || { border: '#999', bg: '#f9f9f9' };
       html += '<div class="team-frame" style="--team-border:' + c.border + ';--team-bg:transparent;">' +
-        '<h3 class="team-frame-title">' + t.name + ' — ' + t.division +
+        '<h3 class="team-frame-title">' + t.name + ' — ' + teamDiv(t) +
         ' <span style="font-weight:400;color:var(--muted);">(' + (isFriTeam(t) ? teamPlayers.length : guestPlayers.length) + ' joueur' + ((isFriTeam(t) ? teamPlayers.length : guestPlayers.length) > 1 ? 's' : '') + ')</span></h3>';
       if (teamPlayers.length || guestPlayers.length) {
         html += '<div class="table-scroll"><table class="burn-table"><thead>' + burnTableHeaderHtml(dates, lastTeamId, t.id) + '</thead><tbody>';
@@ -2760,7 +2774,7 @@
         ? ' <span style="font-weight:600;color:' + c.border + ';">— mon équipe (modifiable)</span>'
         : ' <span style="font-weight:400;color:var(--muted);">— consultation seule</span>';
       html += '<div class="team-frame" style="--team-border:' + c.border + ';--team-bg:transparent;">' +
-        '<h3 class="team-frame-title">' + t.name + ' — ' + t.division + badge +
+        '<h3 class="team-frame-title">' + t.name + ' — ' + teamDiv(t) + badge +
         ' <span style="font-weight:400;color:var(--muted);">(' + (isFriTeam(t) ? teamPlayers.length : guestPlayers.length) + ' joueur' + ((isFriTeam(t) ? teamPlayers.length : guestPlayers.length) > 1 ? 's' : '') + ')</span></h3>';
       if (teamPlayers.length || guestPlayers.length) {
         var colspan = dates.length + journeeGapCount(dates) + 1 + TEAMS_forHeader().length;
@@ -2932,7 +2946,7 @@
   function populateTeamSelect() {
     var sel = document.getElementById('newTeam');
     sel.innerHTML = friTeams().map(function (t) {
-      return '<option value="' + t.id + '">' + t.name + ' — ' + t.division + '</option>';
+      return '<option value="' + t.id + '">' + t.name + ' — ' + teamDiv(t, 1) + '</option>';
     }).join('') + '<option value="0">Sans équipe (compétitions individuelles)</option>';
   }
 
@@ -2988,7 +3002,7 @@
       var teamPlayers = players.filter(function (p) { return Number(p.EquipeDomicile) === t.id; });
       var c = TEAM_COLORS[t.id] || { border: '#999', bg: '#f9f9f9' };
       html += '<div class="team-frame" style="--team-border:' + c.border + ';--team-bg:' + c.bg + ';">' +
-        '<h3 class="team-frame-title">' + t.name + ' — ' + t.division + ' <span style="font-weight:400;color:var(--muted);">(' + teamPlayers.length + ' joueur' + (teamPlayers.length > 1 ? 's' : '') + ')</span></h3>';
+        '<h3 class="team-frame-title">' + t.name + ' — ' + teamDiv(t, 1) + ' <span style="font-weight:400;color:var(--muted);">(' + teamPlayers.length + ' joueur' + (teamPlayers.length > 1 ? 's' : '') + ')</span></h3>';
       if (teamPlayers.length) {
         html += '<table class="roster"><thead><tr><th>Nom</th><th>Prénom</th><th>Équipe</th><th>PIN</th><th>Téléphone</th><th>Licence</th><th>Pts</th><th title="Année de naissance">Année</th><th>Catégorie</th><th title="Lien de l\'espace FFTT ou PingPocket">FFTT</th><th>Sexe</th><th>Actif</th><th title="Capitaine">Cap.</th><th></th></tr></thead><tbody>';
         teamPlayers.forEach(function (p) { html += rowHtml(p); });
@@ -3111,7 +3125,7 @@
           : '<p style="color:var(--muted);font-size:13px;margin:0;">Aucun joueur pour le moment.</p>') + '</div>';
     };
     teams.forEach(function (t) {
-      html += frame(escHtml(t.name) + (t.division ? ' — ' + escHtml(t.division) : ''), TEAM_COLORS[t.id], d.players.filter(function (p) { return p2Of(p) === t.id; }));
+      html += frame(escHtml(t.name) + (teamDiv(t, 2) ? ' — ' + escHtml(teamDiv(t, 2)) : ''), TEAM_COLORS[t.id], d.players.filter(function (p) { return p2Of(p) === t.id; }));
     });
     html += frame('Sans équipe', null, d.players.filter(function (p) { return !p2Of(p); }));
     setHtmlKeepingPosition(el, html);
@@ -3290,7 +3304,7 @@
     var d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime();
   }
   function matchLabel(team, date) {
-    return team.name + ' (' + team.division + ') — ' + team.day.toLowerCase() + ' ' + date + (team.time ? ' à ' + team.time : '');
+    return team.name + ' (' + teamDiv(team) + ') — ' + team.day.toLowerCase() + ' ' + date + (team.time ? ' à ' + team.time : '');
   }
 
   // Bandeau "Mes convocations" en haut de la vue joueur / capitaine : les
@@ -3384,7 +3398,7 @@
     var heure = (r && r.heure) || team.time;
     var where = lieu === 'Domicile' ? 'À domicile : ' + CLUB_ADDRESS + '.'
       : lieu === 'Extérieur' ? 'À l\'extérieur, chez ' + (adv || 'l\'équipe adverse') + '.' : '';
-    return 'Convocation ' + team.name + ' (' + team.division + ') — ' + team.day.toLowerCase() + ' ' + date + (heure ? ' à ' + heure : '') +
+    return 'Convocation ' + team.name + ' (' + teamDiv(team) + ') — ' + team.day.toLowerCase() + ' ' + date + (heure ? ' à ' + heure : '') +
       (adv ? ' contre ' + adv : '') + '.\n' +
       (where ? where + '\n' : '') +
       'Équipe : ' + players.map(function (p) { return p.prenom + ' ' + p.nom; }).join(', ') + '.\n' +
@@ -3419,10 +3433,10 @@
       '<div class="convoc-form">';
     if (!fixedTeamId) {
       html += '<div><label>Équipe</label><select onchange="onConvocTeam(\'' + containerId + '\', this.value)">' +
-        STATE.config.teams.map(function (t) { return '<option value="' + t.id + '"' + (t.id === teamId ? ' selected' : '') + '>' + t.name + ' — ' + t.division + '</option>'; }).join('') +
+        STATE.config.teams.map(function (t) { return '<option value="' + t.id + '"' + (t.id === teamId ? ' selected' : '') + '>' + t.name + ' — ' + teamDiv(t) + '</option>'; }).join('') +
         '</select></div>';
     } else {
-      html += '<div><label>Équipe</label><div class="convoc-fixed">' + team.name + ' — ' + team.division + '</div></div>';
+      html += '<div><label>Équipe</label><div class="convoc-fixed">' + team.name + ' — ' + teamDiv(team) + '</div></div>';
     }
     html += '<div><label>Match (phase ' + STATE.phase + ')</label>';
     if (dates.length) {
@@ -4538,7 +4552,7 @@
 
     var html = '<div class="card profile-card"><h2>👤 ' + escHtml(pr.prenom + ' ' + pr.nom) +
       (pr.capitaine ? ' <span class="pill ok">Capitaine</span>' : '') + '</h2>' +
-      '<div class="profile-sub">' + (team ? escHtml(team.name + ' — ' + team.division) : 'Sans équipe (compétitions individuelles)') +
+      '<div class="profile-sub">' + (team ? escHtml(team.name + ' — ' + teamDiv(team)) : 'Sans équipe (compétitions individuelles)') +
       (pr.categorie ? ' · ' + escHtml(pr.categorie) : '') + '</div>';
     if (pr.licence || pr.points) {
       html += '<div class="profile-fftt">🏓 FFTT' +
@@ -4995,6 +5009,49 @@
     Promise.all(calls).then(function () { alert(calls.length ? 'Adresses enregistrées.' : 'Aucune modification.'); }).catch(onGsError);
   }
 
+  var DIVISIONS_COURANTES = ['Pro A', 'Pro B', 'Nationale 1', 'Nationale 2', 'Nationale 3', 'Pré-nationale',
+    'Régional 1', 'Régional 2', 'Régional 3', 'Régional 4', 'Pré-régional',
+    'Départemental 1', 'Départemental 2', 'Départemental 3', 'Départemental 4', 'Départemental 5'];
+  function renderTeamDivisions() {
+    var el = document.getElementById('teamDivisions');
+    if (!el) return;
+    var dl = document.getElementById('divisionList');
+    var all = DIVISIONS_COURANTES.slice();
+    friTeams().forEach(function (t) { [t.division, t.division2].forEach(function (d) { if (d && all.indexOf(d) < 0) all.push(d); }); });
+    if (dl) dl.innerHTML = all.map(function (d) { return '<option value="' + escAttr(d) + '">'; }).join('');
+    el.innerHTML = '<tr><th></th><th>Phase 1</th><th>Phase 2</th></tr>' + friTeams().map(function (t) {
+      return '<tr><td><b>' + escHtml(t.name) + '</b></td>' +
+        '<td><input type="text" list="divisionList" data-team="' + t.id + '" data-phase="1" value="' + escAttr(t.division || '') + '"></td>' +
+        '<td><input type="text" list="divisionList" data-team="' + t.id + '" data-phase="2" value="' + escAttr(t.division2 || '') + '" placeholder="' + '= phase 1"></td></tr>';
+    }).join('');
+  }
+  function saveTeamDivisions() {
+    var rows = {};
+    Array.prototype.forEach.call(document.querySelectorAll('#teamDivisions input'), function (inp) {
+      var id = inp.dataset.team;
+      rows[id] = rows[id] || { id: Number(id) };
+      rows[id][inp.dataset.phase === '1' ? 'd1' : 'd2'] = inp.value.replace(/\s+/g, ' ').trim();
+    });
+    var list = Object.keys(rows).map(function (k) { return rows[k]; }).filter(function (r) {
+      var t = friTeams().find(function (x) { return x.id === r.id; }) || {};
+      var d2 = r.d2 === r.d1 ? '' : r.d2;
+      return r.d1 !== (t.division || '') || d2 !== (t.division2 || '');
+    });
+    if (!list.length) { alert('Aucune modification.'); return; }
+    if (list.some(function (r) { return !r.d1; })) { alert('La division de phase 1 ne peut pas être vide.'); return; }
+    callServer('setTeamDivisions', [list]).then(function (teams) {
+      (teams || []).forEach(function (nt) {
+        var t = STATE.config.teams.find(function (x) { return x.id === nt.id; });
+        if (t) { t.division = nt.division; t.division2 = nt.division2; }
+      });
+      renderTeamDivisions();
+      populateTeamSelect();
+      renderBurnTable();
+      loadRoster();
+      loadPhase2Prep();
+      alert('Divisions enregistrées.');
+    }).catch(onGsError);
+  }
   function renderPoolLinks() {
     var el = document.getElementById('poolLinks');
     if (!el) return;
