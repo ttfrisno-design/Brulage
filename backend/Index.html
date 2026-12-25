@@ -1800,7 +1800,7 @@
         // pas attendre le réseau, puis on la rafraîchit en arrière-plan.
         var cachedConfig = loadCache('config');
         if (cachedConfig) { STATE.config = cachedConfig; }
-        callServer('getStaticConfig', []).then(function (cfg) {
+        callServer('getStaticConfig', [adhToken()]).then(function (cfg) {
           STATE.config = cfg;
           saveCache('config', cfg);
         }).catch(onGsError);
@@ -2074,7 +2074,7 @@
       if (cached) { STATE.adminData = cached; STATE.lastRaw[key] = JSON.stringify(cached); renderBurnTable(); }
       else { delete STATE.lastRaw[key]; }
     }
-    callServer('getAdminData', [STATE.phase]).then(function (data) {
+    callServer('getAdminData', [STATE.phase, adhToken()]).then(function (data) {
       if (silent && isEditingTable('burnTableContainer')) { STATE.dataVersion = null; return; } // réessayé à la prochaine synchro
       if (isUnchanged(key, data) && STATE.adminData) return;
       // Indisponibilités saisies par l'admin pas encore enregistrées : on
@@ -2599,7 +2599,7 @@
     }
     Promise.all([
       callServer('getPlayerData', [STATE.session.playerId, STATE.phase]),
-      callServer('getAdminData', [STATE.phase]),
+      callServer('getAdminData', [STATE.phase, adhToken()]),
     ]).then(function (results) {
       if (silent && isEditingTable('captainTeamTableContainer')) { STATE.dataVersion = null; return; } // réessayé à la prochaine synchro
       if (isUnchanged(keyOwn + keyTeam, results) && STATE.captainOwnData) return;
@@ -2996,7 +2996,7 @@
   function loadPhase2Prep() {
     var el = document.getElementById('phase2Prep');
     if (!el) return;
-    callServer('getPhase2Prep', []).then(function (res) { STATE.phase2 = res; renderPhase2Prep(); })
+    callServer('getPhase2Prep', [adhToken()]).then(function (res) { STATE.phase2 = res; renderPhase2Prep(); })
       .catch(function (err) { el.innerHTML = '<div class="error">' + escHtml(err.message || err) + '</div>'; });
   }
   function renderPhase2Prep() {
@@ -3460,7 +3460,7 @@
     // Rencontres pour les prochaines fois.
     var rc = rencontreFor(STATE.phase, d.teamId, d.date) || {};
     var saveMatch = (d.adv || '') !== (rc.adversaire || '') || (d.lieu || '') !== (rc.lieu || '')
-      ? callServer('saveRencontre', [STATE.phase, d.teamId, d.date, d.adv || '', d.lieu || '']).then(function (cfg) {
+      ? callServer('saveRencontre', [STATE.phase, d.teamId, d.date, d.adv || '', d.lieu || '', adhToken()]).then(function (cfg) {
           STATE.config = cfg;
           STATE.session.config = cfg;
           try { localStorage.setItem('fri_session', JSON.stringify(STATE.session)); } catch (e) { /* pas bloquant */ }

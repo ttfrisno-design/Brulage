@@ -20,7 +20,7 @@
 // "group" identifie l'ensemble de dates (jour de match) partagé par les équipes.
 // Version du script (affichée au comité et dans l'admin) : permet de savoir
 // quels clubs ont recollé la dernière version de Code.gs.
-const REBONTT_VERSION = '2026.12.20b';
+const REBONTT_VERSION = '2026.12.25';
 
 // Équipes par défaut (celles du FRI). Chaque club règle les siennes dans
 // l'onglet « Equipes » de son classeur (créé avec ces valeurs) : ID, Nom,
@@ -949,7 +949,7 @@ function login(pin) {
   const cfg = readTable_('Config');
   const adminPin = (cfg.find(function (r) { return r.Clé === 'AdminPIN'; }) || {}).Valeur;
   if (pinEq_(pin, adminPin)) {
-    return { ok: true, isAdmin: true, name: 'Administrateur', config: getStaticConfig(), adminToken: adminToken_() };
+    return { ok: true, isAdmin: true, name: 'Administrateur', config: staticConfig_(), adminToken: adminToken_() };
   }
 
   // Connexion joueur : identification uniquement par le code personnel
@@ -1069,7 +1069,20 @@ function uploadClubPhoto(base64, kind) {
   return { ok: true, photo: url };
 }
 
-function getStaticConfig() {
+/** Config pour l'appli. Tant que la phase 2 n'est pas publiée, les réglages
+ * de phase 2 des équipes (montées, descentes, dates) restent réservés à
+ * l'administrateur (jeton remis à sa connexion) : les autres reçoivent les
+ * réglages de phase 1, y compris une ancienne version de l'appli mobile. */
+function getStaticConfig(token) {
+  const cfg = staticConfig_();
+  if (cfg.phase2Publiee || isAdminToken_(token)) return cfg;
+  return Object.assign({}, cfg, { teams: cfg.teams.map(function (t) {
+    if (!t.phases) return t;
+    return Object.assign({}, t, { division2: '', group2: '', phases: { 1: t.phases[1], 2: t.phases[1] } });
+  }) });
+}
+
+function staticConfig_() {
   ensureSheets_();
   const sheet = ss_().getSheetByName('Dates');
   const values = sheet.getDataRange().getValues();
@@ -1141,7 +1154,7 @@ function updateDates(phase, group, dates) {
       }
     }
   }
-  return getStaticConfig();
+  return staticConfig_();
 }
 
 function setAdminPin(newPin) {
@@ -1231,9 +1244,13 @@ function playerTeam_(p, phase) {
 
 /** Admin : effectif de phase 2 avec les statistiques de phase 1 de chaque
  * joueur (matchs par équipe, brûlage en fin de phase 1, disponibilité). */
-function getPhase2Prep() {
+function getPhase2Prep(token) {
+  requireAdmin_(token);
+  return phase2Prep_();
+}
+function phase2Prep_() {
   ensureSheets_();
-  const cfg = getStaticConfig();
+  const cfg = staticConfig_();
   const today = todayStart_();
   const assign1 = readTable_('Affectations').filter(function (r) { return Number(r.Phase) === 1; });
   const avail1 = readTable_('Disponibilites').filter(function (r) { return Number(r.Phase) === 1; });
@@ -1300,7 +1317,7 @@ function setPhase2Publiee(publiee) {
   ensureSheets_();
   writeConfig_('Phase2Publiee', publiee ? 'oui' : 'non');
   bumpDataVersion_();
-  return getPhase2Prep();
+  return phase2Prep_();
 }
 
 /**
@@ -1405,8 +1422,11 @@ function upsertDatedRow_(sheetName, playerId, phase, date, value) {
 // VUE ADMINISTRATEUR
 // ----------------------------------------------------------------------------------
 
-function getAdminData(phase) {
+function getAdminData(phase, token) {
   ensureSheets_();
+  // Phase 2 en préparation : compositions réservées à l'administrateur (un
+  // capitaine, même avec une ancienne version de l'appli, ne reçoit rien).
+  if (Number(phase) === 2 && !phase2Publiee_() && !isAdminToken_(token)) return [];
   const players = readTable_('Joueurs');
   const espaceTemplate = String(readConfigValue_('LienFicheFFTT', '') || '');
   const avail = readTable_('Disponibilites').filter(function (r) { return Number(r.Phase) === Number(phase); });
@@ -1546,7 +1566,7 @@ function setAssignment(playerId, phase, date, teamId) {
   // grise normalement déjà ces cases, ceci est un filet de sécurité côté
   // serveur (ex. en cas de double saisie concurrente).
   if (teamId) {
-    const journeeByDate = getStaticConfig().journeeByDate || {};
+    const journeeByDate = staticConfig_().journeeByDate || {};
     const targetJournee = journeeByDate[date];
     if (targetJournee) {
       const existing = readTable_('Affectations').filter(function (r) {
@@ -1587,7 +1607,7 @@ function setAssignments(entries) {
   entries = entries || [];
   if (!entries.length) return { ok: true };
 
-  const journeeByDate = getStaticConfig().journeeByDate || {};
+  const journeeByDate = staticConfig_().journeeByDate || {};
   const sheet = ss_().getSheetByName('Affectations');
   const raw = sheet.getDataRange().getValues();
   const header = raw.shift();
@@ -1718,7 +1738,7 @@ function defaultRencontres_() {
 }
 
 /** Enregistre (ou corrige) l'adversaire et le lieu d'un match. */
-function saveRencontre(phase, teamId, date, adversaire, lieu) {
+function saveRencontre(phase, teamId, date, adversaire, lieu, token) {
   ensureSheets_();
   if (lieu && lieu !== 'Domicile' && lieu !== 'Extérieur') throw new Error('Lieu invalide.');
   const sheet = ss_().getSheetByName('Rencontres');
@@ -1736,7 +1756,7 @@ function saveRencontre(phase, teamId, date, adversaire, lieu) {
     sheet.getRange(row, 1, 1, 4).setValues([[Number(phase), Number(teamId), date, team.time || '']]);
   }
   sheet.getRange(row, 5, 1, 2).setValues([[String(adversaire || ''), String(lieu || '')]]);
-  return getStaticConfig();
+  return getStaticConfig(token);
 }
 
 // ----------------------------------------------------------------------------------
@@ -4096,6 +4116,10 @@ function adminToken_() {
   let t = p.getProperty('ADMIN_TOKEN');
   if (!t) { t = Utilities.getUuid(); p.setProperty('ADMIN_TOKEN', t); }
   return t;
+}
+function isAdminToken_(token) {
+  const t = PropertiesService.getScriptProperties().getProperty('ADMIN_TOKEN');
+  return !!t && String(token || '') === t;
 }
 function requireAdmin_(token) {
   const t = PropertiesService.getScriptProperties().getProperty('ADMIN_TOKEN');
